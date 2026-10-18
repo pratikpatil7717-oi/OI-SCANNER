@@ -1,28 +1,27 @@
-name: Daily OI Scanner
+name: Evening scan
 
 on:
-  workflow_dispatch:
   schedule:
-    - cron: '30 10 * * 1-5'
+    - cron: "37 14 * * 1-5"   # 20:07 India time, Monday to Friday (GitHub schedules use UTC)
+  workflow_dispatch:           # adds a "Run workflow" button so you can test by hand
 
 jobs:
-  run-scanner:
+  scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.10'
+          python-version: "3.12"
 
-      - name: Install requirements
-        run: |
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Install libraries
+        run: pip install pandas numpy requests yfinance
 
-      - name: Run script
+      - name: Run the scanner
+        run: python scanner.py
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python main.py
+          USE_LATEST: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
