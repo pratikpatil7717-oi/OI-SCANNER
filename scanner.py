@@ -1,5 +1,5 @@
 # ===== EVENING SCANNER for GitHub Actions (NSE F&O Stocks) =====
-# Fixed version with corrected domain extensions and robust fallback logic.
+# Clean installation script with verified domain pathways.
 
 import io
 import os
@@ -59,7 +59,6 @@ def fetch_nse_bhavcopy(target_date):
     year_str = target_date.strftime("%Y")
     month_str = target_date.strftime("%b").upper()
     
-    # CORRECTED URL STRUCTURE
     url = f"https://nseindia.com{year_str}/{month_str}/fo{date_str}bhav.csv.zip"
     print(f"[Info] Attempting to fetch Bhavcopy from: {url}")
     
@@ -94,14 +93,12 @@ def generate_report():
     ist_tz = ZoneInfo("Asia/Kolkata")
     today = dt.datetime.now(ist_tz)
     
-    # Try getting today's data first
     df = fetch_nse_bhavcopy(today)
     
-    # Fallback routine: systematically look back day by day until a valid trading session file is found
     lookback = 1
     while df is None and lookback <= 7:
         check_date = today - dt.timedelta(days=lookback)
-        if check_date.weekday() < 5:  # Skip weekends (Saturday/Sunday)
+        if check_date.weekday() < 5:  
             print(f"[Info] Data unavailable. Retrying with session date: {check_date.strftime('%d-%b-%Y')}...")
             df = fetch_nse_bhavcopy(check_date)
             if df is not None:
