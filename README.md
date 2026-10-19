@@ -1,2 +1,0 @@
-# OI-SCANNER
-.wap
