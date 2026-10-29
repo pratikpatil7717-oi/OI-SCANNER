@@ -1,22 +1,19 @@
-name: NSE evening + live scan
+name: NSE Continuous Live Scanner
 
 on:
   schedule:
-    # Evening scan: 19:00 IST = 13:30 UTC, Mon–Fri (Night alert)
-    - cron: '30 13 * * 1-5'
+    # 09:15 AM IST = 03:45 UTC
+    # Triggers once in the morning. The Python script itself will loop every 2 mins until 3:10 PM IST.
+    - cron: '45 3 * * 1-5'
     
-    # Live scans: 09:16 IST = 03:46 UTC
-    - cron: '46 3 * * 1-5'
-    # Live scans: 09:31 to 13:46 IST = 04:01 to 08:46 UTC
-    - cron: '1,16,31,46 4-8 * * 1-5'
-    # Live scans: 14:01 to 15:12 IST = 08:31 to 09:42 UTC
-    - cron: '1,16,31,42 9 * * 1-5'
+    # Evening scan (Optional: runs at 7:00 PM IST = 13:30 UTC to build the watchlist for next day)
+    - cron: '30 13 * * 1-5'
 
   workflow_dispatch:
     inputs:
       mode:
         description: 'auto / live / evening'
-        default: 'auto'
+        default: 'live'
         required: true
       use_latest:
         description: 'Use latest NSE file (1 = yes, 0 = no)'
@@ -26,13 +23,11 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: nse-scan
-  cancel-in-progress: false
-
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 360 # 6 hours max (9:15 AM to 3:10 PM is exactly 5 hours 55 mins)
+
     steps:
       - uses: actions/checkout@v4
 
@@ -43,19 +38,22 @@ jobs:
       - name: Install dependencies
         run: pip install -q requests pandas numpy yfinance
 
-      - name: Run scanner
+      - name: Run Scanner
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # If triggered manually, use inputs. Otherwise, default to 'auto' mode.
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           USE_LATEST: ${{ github.event.inputs.use_latest || '0' }}
+          # This tells the Python script to loop every 2 minutes instead of exiting!
+          LOOP: '1'
         run: python scanner.py
 
-      - name: Commit tracker files
+      - name: Commit logs
         if: always()
         run: |
-          git config user.name  "nse-scanner-bot"
+          git config user.name "nse-scanner-bot"
           git config user.email "bot@example.com"
-          git add alerts_log.csv live_alerts_log.csv oi_context.csv 2>/dev/null || true
+          git add *.csv 2>/dev/null || true
           git diff --cached --quiet || git commit -m "update scan logs $(date -u +%FT%TZ)"
           git push || true
