@@ -1,0 +1,12 @@
+date,time,symbol,side,price,price_signals,oi_context
+2026-10-29,13:48,PGEL,bull,537.85,VWAP+EMA up,Long build-up (OI +8.2%)
+2026-10-29,13:48,SHRIRAMFIN,bull,834.80,PDH breakout,Long build-up (OI +3.0%)
+2026-10-29,13:48,UJJIVANSFB,bear,55.38,PDH rejection,Short build-up (OI +5.5%)
+2026-10-29,13:56,KPITTECH,bull,548.45,VWAP+EMA up,Long build-up (OI +14.5%)
+2026-10-29,14:10,UNITDSPR,bear,1280.20,PDH rejection,Short build-up (OI +6.4%)
+2026-10-29,14:16,RELIANCE,bear,1168.60,VWAP+EMA down,Short build-up (OI +4.9%)
+2026-10-29,14:26,FORCEMOT,bear,16971.00,VWAP+EMA down,Short build-up (OI +4.2%)
+2026-10-29,14:26,TVSMOTOR,bull,4255.90,VWAP+EMA up,Long build-up (OI +3.3%)
+2026-10-29,14:30,BSE,bull,3511.00,PDH breakout,Long build-up (OI +3.3%)
+2026-10-29,14:40,PNBHOUSING,bull,1108.40,VWAP+EMA up,Long build-up (OI +3.5%)
+2026-10-29,15:06,KAYNES,bear,3192.20,VWAP+EMA down,Short build-up (OI +46.5%)
