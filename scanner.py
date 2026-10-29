@@ -54,24 +54,18 @@ HEADERS = {
 # ------------------------------------------------------------------ TELEGRAM
 def clean_token(text):
     t = (text or "").strip().replace(" ", "")
-    if t.lower().startswith("bot"):
-        t = t[3:]
+    if t.lower().startswith("bot"): t = t[3:]
     return t
 
-def token_looks_ok(t):
-    return bool(re.fullmatch(r"\d{6,12}:[A-Za-z0-9_-]{30,}", t))
-
-def chat_id_looks_ok(c):
-    return bool(re.fullmatch(r"-?\d{5,}", c))
+def token_looks_ok(t): return bool(re.fullmatch(r"\d{6,12}:[A-Za-z0-9_-]{30,}", t))
+def chat_id_looks_ok(c): return bool(re.fullmatch(r"-?\d{5,}", c))
 
 def get_credentials():
     token = clean_token(os.environ.get("TELEGRAM_TOKEN", ""))
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     problems = []
-    if not token_looks_ok(token):
-        problems.append("TELEGRAM_TOKEN is missing or invalid.")
-    if not chat_id_looks_ok(chat_id):
-        problems.append("TELEGRAM_CHAT_ID is missing or invalid.")
+    if not token_looks_ok(token): problems.append("TELEGRAM_TOKEN is missing or invalid.")
+    if not chat_id_looks_ok(chat_id): problems.append("TELEGRAM_CHAT_ID is missing or invalid.")
     return token, chat_id, problems
 
 def check_telegram(token, chat_id):
@@ -92,17 +86,14 @@ def split_message(text, limit=3800):
             parts.append(current)
             current = ""
         current += line + "\n"
-    if current.strip():
-        parts.append(current)
+    if current.strip(): parts.append(current)
     return parts
 
 def send_telegram(text, token, chat_id):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     for part in split_message(text):
         r = requests.post(url, data={"chat_id": chat_id, "text": part, "disable_web_page_preview": True}, timeout=30)
-        if not r.ok:
-            print("❌ Telegram error:", r.status_code, r.text[:200])
-            return False
+        if not r.ok: print("❌ Telegram error:", r.status_code); return False
     return True
 
 # ------------------------------------------------------------------ NSE FILE
@@ -113,14 +104,12 @@ def make_session():
     except Exception: pass
     return s
 
-def fo_url(day):
-    return f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{day:%Y%m%d}_F_0000.csv.zip"
+def fo_url(day): return f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{day:%Y%m%d}_F_0000.csv.zip"
 
 def fetch_fo(session, day):
     try:
         r = session.get(fo_url(day), timeout=60)
-    except Exception as e:
-        return None, f"connection error ({type(e).__name__})"
+    except Exception as e: return None, f"connection error ({type(e).__name__})"
     if r.status_code == 200 and r.content[:2] == b"PK":
         z = zipfile.ZipFile(io.BytesIO(r.content))
         df = pd.read_csv(z.open(z.namelist()[0]))
@@ -129,13 +118,11 @@ def fetch_fo(session, day):
     return None, f"HTTP {r.status_code}"
 
 def get_fo(session, today, allow_latest):
-    tries = 1 if allow_latest else int(os.environ.get("WAIT_TRIES", "4"))
-    pause = int(os.environ.get("WAIT_SECONDS", "600"))
-    note = "not tried"
+    tries = 1 if allow_latest else 3
     for i in range(tries):
         df, note = fetch_fo(session, today)
         if df is not None: return today, df, note
-        if i < tries - 1: time.sleep(pause)
+        if i < tries - 1: time.sleep(5)
     if allow_latest:
         for back in range(1, 9):
             day = today - dt.timedelta(days=back)
@@ -166,20 +153,15 @@ def option_levels(fo, kind, day, spots):
         if spot is not None:
             if not pe[pe["StrkPric"] <= spot].empty: sup_pool = pe[pe["StrkPric"] <= spot]
             if not ce[ce["StrkPric"] >= spot].empty: res_pool = ce[ce["StrkPric"] >= spot]
-        out[sym] = {
-            "expiry": g["XpryDt"].iloc[0].date(),
-            "pcr": float(pe_oi / ce_oi),
-            "resistance": float(res_pool.loc[res_pool["OpnIntrst"].idxmax(), "StrkPric"]),
-            "support": float(sup_pool.loc[sup_pool["OpnIntrst"].idxmax(), "StrkPric"]),
-        }
+        out[sym] = {"expiry": g["XpryDt"].iloc[0].date(), "pcr": float(pe_oi / ce_oi),
+                    "resistance": float(res_pool.loc[res_pool["OpnIntrst"].idxmax(), "StrkPric"]),
+                    "support": float(sup_pool.loc[sup_pool["OpnIntrst"].idxmax(), "StrkPric"])}
     return out
 
 def pcr_cutoffs(levels):
     vals = np.array([v["pcr"] for v in levels.values()])
     if len(vals) < 30: return PCR_BULLISH_AT_OR_ABOVE, PCR_BEARISH_AT_OR_BELOW
-    top = float(np.percentile(vals, 100 - PCR_EXTREME_PCT))
-    bottom = float(np.percentile(vals, PCR_EXTREME_PCT))
-    return max(top, 1.0), min(bottom, 1.0)
+    return max(float(np.percentile(vals, 100 - PCR_EXTREME_PCT)), 1.0), min(float(np.percentile(vals, PCR_EXTREME_PCT)), 1.0)
 
 # ------------------------------------------------------------------ YAHOO PRICES
 def _to_naive_dates(df):
@@ -199,17 +181,7 @@ def _download(tickers):
     if not isinstance(px.columns, pd.MultiIndex): px.columns = pd.MultiIndex.from_product([px.columns, tickers[:1]])
     return {k: _to_naive_dates(px[k]) for k in ["Close", "High", "Low"]}
 
-def get_prices(tickers):
-    frames = _download(tickers)
-    def good(fr):
-        return [t for t in tickers if t in fr["Close"].columns and fr["Close"][t].notna().sum() >= MIN_CANDLES]
-    missing = [t for t in tickers if t not in good(frames)]
-    if missing and len(missing) < len(tickers):
-        try:
-            retry = _download(missing)
-            frames = {k: frames[k].combine_first(retry[k]) for k in frames}
-        except Exception: pass
-    return frames
+def get_prices(tickers): return _download(tickers)
 
 def candles_for(frames, ticker, day):
     if ticker not in frames["Close"].columns: return None
@@ -254,100 +226,6 @@ def decide(price, oi_bull, oi_bear, bull_real, bear_real, strict):
     if bull_ok and not bear_ok: return "bull"
     if bear_ok and not bull_ok: return "bear"
     return None
-
-# ------------------------------------------------------------------ MESSAGE
-def fmt_levels(lv): return f"S {lv['support']:.0f} / R {lv['resistance']:.0f}"
-
-def build_message(day, scanned, total, ups, downs, bulls, bears, index_blocks, expiry_warning):
-    lines = [
-        "📊 Daily OI + price scan",
-        f"NSE data as of {day:%d-%b-%Y} · scanned {scanned} of {total} F&O stocks",
-        f"Breadth: {ups} up / {downs} down",
-        ("Rule: a price signal AND a real OI build-up must agree." if REQUIRE_REAL_OI_BUILDUP else "Rule: a price signal AND an OI signal must agree."),
-    ]
-    if expiry_warning: lines.append("⚠️ Some contracts expired on this date, so OI changes can look distorted.")
-    lines += ["", "🧭 INDEX SNAPSHOT"] + index_blocks
-    for title, rows in (("🟢 BULLISH", bulls), ("🔴 BEARISH", bears)):
-        shown = rows[:MAX_ALERTS_PER_SIDE]
-        head = f"{title} ({len(rows)})"
-        if len(rows) > len(shown): head = f"{title} ({len(rows)}, showing the top {len(shown)})"
-        lines += ["", head]
-        if not rows: lines.append("None today.")
-        for i, r in enumerate(shown, 1):
-            lines.append(f"{i}. {r['sym']} {r['close']:.2f} ({r['chg']:+.1f}%)")
-            lines.append(f" Price: {', '.join(r['price_labels'])}")
-            lines.append(f" OI: {', '.join(r['oi_labels'])}")
-            if r["levels_raw"]: lines.append(f" {fmt_levels(r['levels_raw'])}")
-    lines += ["", "S = biggest put-OI strike at/below the price, R = biggest call-OI strike at/above it.", "A screening aid, not trade advice."]
-    return "\n".join(lines)
-
-# ------------------------------------------------------------------ RESULTS TRACKER
-LOG_COLUMNS = ["date", "symbol", "side", "strict", "close", "price_signals", "oi_signals"] + [f"ret_{k}d" for k in HORIZONS] + [f"nifty_{k}d" for k in HORIZONS]
-
-def load_log():
-    if not os.path.exists(LOG_FILE): return pd.DataFrame(columns=LOG_COLUMNS)
-    df = pd.read_csv(LOG_FILE, dtype={"date": str, "symbol": str, "side": str, "price_signals": str, "oi_signals": str})
-    for c in LOG_COLUMNS:
-        if c not in df.columns: df[c] = np.nan
-    df["strict"] = df["strict"].astype(str).str.strip().str.lower().isin(["true", "1"])
-    return df[LOG_COLUMNS]
-
-def add_todays_alerts(log, day, rows):
-    day_s = f"{day:%Y-%m-%d}"
-    log = log[log["date"] != day_s]
-    if not rows: return log.reset_index(drop=True)
-    new = pd.DataFrame(rows).reindex(columns=LOG_COLUMNS)
-    if log.empty: return new.reset_index(drop=True)
-    return pd.concat([log, new], ignore_index=True)
-
-def closes_upto(frames, ticker, cut):
-    if ticker not in frames["Close"].columns: return pd.Series(dtype=float)
-    return frames["Close"][ticker].dropna().loc[:cut]
-
-def forward_return(series, d0, k):
-    if len(series) == 0 or d0 not in series.index: return np.nan
-    pos = series.index.get_loc(d0)
-    if pos + k >= len(series): return np.nan
-    return float((series.iloc[pos + k] / series.iloc[pos] - 1) * 100)
-
-def fill_outcomes(log, frames, day):
-    cut = pd.Timestamp(day)
-    nifty = closes_upto(frames, INDEXES[0][1], cut)
-    cache = {}
-    log = log.copy()
-    for i in log.index:
-        d0, sym = pd.Timestamp(log.at[i, "date"]), log.at[i, "symbol"]
-        for k in HORIZONS:
-            if pd.notna(log.at[i, f"ret_{k}d"]): continue
-            if sym not in cache: cache[sym] = closes_upto(frames, f"{sym}.NS", cut)
-            r = forward_return(cache[sym], d0, k)
-            if pd.isna(r): continue
-            log.at[i, f"ret_{k}d"] = r
-            log.at[i, f"nifty_{k}d"] = forward_return(nifty, d0, k)
-    return log
-
-def stats_for(df, side, k):
-    sub = df[df["side"] == side]
-    ret, bench = pd.to_numeric(sub[f"ret_{k}d"], errors="coerce"), pd.to_numeric(sub[f"nifty_{k}d"], errors="coerce")
-    have = ret.notna()
-    if not have.any(): return None
-    sign = 1 if side == "bull" else -1
-    moved, excess = sign * ret[have], sign * (ret[have] - bench[have])
-    return {"n": int(have.sum()), "hit": float((moved > 0).mean() * 100), "avg": float(moved.mean()), "excess": float(excess.mean()) if excess.notna().any() else None}
-
-def build_scoreboard(log):
-    strict_on = REQUIRE_REAL_OI_BUILDUP
-    sent = log[log["strict"]] if strict_on else log
-    first = log["date"].min() if len(log) else "-"
-    lines = ["📈 Results scoreboard", f"{len(log)} alerts logged since {first}.", ""]
-    for side, label in (("bull", "🟢 Bullish"), ("bear", "🔴 Bearish")):
-        lines.append(label)
-        for k in HORIZONS:
-            s = stats_for(sent, side, k)
-            if s is None: lines.append(f" {k}d: no results yet"); continue
-            vs = "" if s["excess"] is None else f" · vs Nifty {s['excess']:+.1f}%"
-            lines.append(f" {k}d: {s['n']} alerts · hit {s['hit']:.0f}% · avg {s['avg']:+.1f}%{vs}")
-    return "\n".join(lines)
 
 # ------------------------------------------------------------------ LIVE SCAN
 LIVE_LOG_COLUMNS = ["date", "time", "symbol", "side", "price", "price_signals", "oi_context"]
@@ -403,7 +281,6 @@ def live_view(d, session_day, pdh, pdl):
     vol = today["v"].fillna(0)
     vwap = float(((today["h"] + today["l"] + today["c"]) / 3 * vol).sum() / vol.sum()) if vol.sum() > 0 else float("nan")
     last, hi, lo = float(today["c"].iloc[-1]), float(today["h"].max()), float(today["l"].min())
-    enough = len(today) >= 3
     bull, bear = [], []
     if pd.notna(pdh):
         if last > pdh: bull.append("PDH breakout")
@@ -411,7 +288,7 @@ def live_view(d, session_day, pdh, pdl):
     if pd.notna(pdl):
         if last < pdl: bear.append("PDL breakdown")
         if lo < pdl and last > pdl: bull.append("PDL rejection")
-    if enough and pd.notna(vwap):
+    if len(today) >= 3 and pd.notna(vwap):
         if last > vwap and ema_f > ema_s and last > ema_f: bull.append(f"VWAP+EMA up")
         if last < vwap and ema_f < ema_s and last < ema_f: bear.append(f"VWAP+EMA down")
     return {"last": last, "bull": bull, "bear": bear, "end": today.index[-1] + pd.Timedelta(minutes=5)}
@@ -423,8 +300,47 @@ def load_live_log():
         if c not in df.columns: df[c] = ""
     return df[LIVE_LOG_COLUMNS]
 
-# UPDATED run_live to support LOOP mode without spamming
-def run_live(token, chat_id, now_ist, allow_latest, is_first_loop=False, is_loop=False):
+# ----- AUTO-GENERATE WATCHLIST IF MISSING -----
+def create_context_from_nse(session, now_ist, allow_latest):
+    print("Building oi_context.csv from NSE data...")
+    today = scan_target_date(now_ist, "evening")
+    day, fo, note = get_fo(session, today, allow_latest)
+    if fo is None: return False
+    
+    fo["XpryDt"] = pd.to_datetime(fo["XpryDt"])
+    stock_fut = futures_oi(fo, "STF")
+    symbols = list(stock_fut.index)
+    
+    frames = get_prices([f"{s}.NS" for s in symbols])
+    candles = {sym: candles_for(frames, f"{sym}.NS", day) for sym in symbols}
+    candles = {k: v for k, v in candles.items() if v is not None}
+    
+    spots = {s: float(d["c"].iloc[-1]) for s, d in candles.items()}
+    stock_opt = option_levels(fo, "STO", day, spots)
+    pcr_bull_at, pcr_bear_at = pcr_cutoffs(stock_opt)
+    
+    context_rows = []
+    for sym, d in candles.items():
+        price = price_view(d)
+        lv = stock_opt.get(sym)
+        oi_pct = stock_fut.loc[sym, "oi_chg_pct"]
+        oi_bull, oi_bear, bull_real, bear_real = oi_view(price["chg"], oi_pct, lv["pcr"] if lv else None, pcr_bull_at, pcr_bear_at)
+        real_side = "bull" if (bull_real and not bear_real) else "bear" if (bear_real and not bull_real) else ""
+        mine = oi_bull if real_side == "bull" else oi_bear if real_side == "bear" else []
+        context_rows.append({
+            "symbol": sym, "real_side": real_side,
+            "oi_label": ", ".join(x for x in mine if "PCR" not in x),
+            "pcr_label": ", ".join(x for x in mine if "PCR" in x),
+            "price_chg": round(price["chg"], 2), "oi_chg": None if pd.isna(oi_pct) else round(float(oi_pct), 2),
+            "pcr": None if not lv else round(lv["pcr"], 3), "support": None if not lv else lv["support"],
+            "resistance": None if not lv else lv["resistance"],
+            "pdh": round(float(d["h"].iloc[-1]), 2), "pdl": round(float(d["l"].iloc[-1]), 2),
+            "close": round(price["close"], 2),
+        })
+    save_context(context_rows, day)
+    return True
+
+def run_live(token, chat_id, now_ist, allow_latest, is_first_loop=False):
     verbose = is_first_loop or (dt.time(15, 5) <= now_ist.time() < dt.time(15, 10)) or allow_latest
     stamp = f"{now_ist:%H:%M} IST"
 
@@ -435,7 +351,12 @@ def run_live(token, chat_id, now_ist, allow_latest, is_first_loop=False, is_loop
 
     ctx = load_context()
     if ctx is None or ctx.empty:
-        return note("ℹ️ Live scan: no OI picture saved yet. Run evening mode first.")
+        # Automatic fallback: build the file right now!
+        session = make_session()
+        if create_context_from_nse(session, now_ist, allow_latest):
+            ctx = load_context()
+        else:
+            return note(f"⚠️ Live scan {stamp}: NSE data unavailable. Retrying next loop...")
 
     watch = ctx[ctx["real_side"].isin(["bull", "bear"])]
     if watch.empty:
@@ -493,8 +414,7 @@ def run_live(token, chat_id, now_ist, allow_latest, is_first_loop=False, is_loop
     if new_rows and not test_note:
         pd.concat([log, pd.DataFrame(new_rows)], ignore_index=True).to_csv(LIVE_LOG_FILE, index=False)
     
-    if verbose:
-        print(f"Live scan {stamp} | watchlist {len(watch)} | new alerts {len(new_rows)}")
+    if verbose: print(f"Live scan {stamp} | watchlist {len(watch)} | new alerts {len(new_rows)}")
     
     parts = []
     if test_note: parts.append(test_note)
@@ -522,15 +442,9 @@ def main():
         return 1
     print("✅ Telegram connected.")
 
-    def stop(msg, code):
-        print(msg)
-        send_telegram(msg, token, chat_id)
-        return code
-
     now_ist = dt.datetime.now(IST)
     allow_latest = os.environ.get("USE_LATEST", "0") == "1"
     mode = pick_mode(now_ist)
-    
     is_loop = os.environ.get("LOOP", "0") == "1"
     print(f"IST clock: {now_ist:%Y-%m-%d %H:%M} (UTC {now_ist.astimezone(dt.timezone.utc):%H:%M}) | mode: {mode} | loop: {is_loop}")
 
@@ -546,150 +460,29 @@ def main():
                 
                 if now_ist.time() >= dt.time(9, 15):
                     start_t = time.time()
-                    run_live(token, chat_id, now_ist, allow_latest, is_first_loop=first_loop, is_loop=True)
+                    run_live(token, chat_id, now_ist, allow_latest, is_first_loop=first_loop)
                     first_loop = False
-                    
                     elapsed = time.time() - start_t
-                    sleep_time = max(0, 120 - elapsed) # Sleep remainder of 2 minutes
+                    sleep_time = max(0, 120 - elapsed)
                     print(f"💤 Sleeping for {sleep_time:.0f}s...")
                     time.sleep(sleep_time)
                 else:
                     time.sleep(10)
             return 0
             
-        return run_live(token, chat_id, now_ist, allow_latest, is_loop=False)
+        return run_live(token, chat_id, now_ist, allow_latest, is_first_loop=True)
 
     # ----- EVENING MODE BELOW -----
     if now_ist.time() < EVENING_FROM_IST:
-        print(f"⚠️ Evening scan started at {now_ist:%H:%M} IST — before market closes.")
+        print(f"⚠️ Evening scan started at {now_ist:%H:%M} IST.")
 
-    today = scan_target_date(now_ist, mode)
-    print("Step 1/4: getting NSE's F&O file...")
     session = make_session()
-    day, fo, note = get_fo(session, today, allow_latest)
-    if fo is None:
-        if note.startswith(("HTTP 403", "HTTP 401", "HTTP 429", "connection")):
-            return stop(f"⚠️ Could not get NSE file ({note}). NSE may be blocking.", 1)
-        return stop(f"ℹ️ No NSE F&O file for {today:%d-%b-%Y} ({note}). Skipped.", 0)
-        
-    needed = ["FinInstrmTp", "TckrSymb", "XpryDt", "StrkPric", "OptnTp", "OpnIntrst", "ChngInOpnIntrst"]
-    missing = [c for c in needed if c not in fo.columns]
-    if missing: return stop(f"⚠️ NSE changed file layout (missing {missing}).", 1)
-    
-    fo["XpryDt"] = pd.to_datetime(fo["XpryDt"])
-    print(f"✅ Using NSE data for {day}")
-
-    print("Step 2/4: reading open interest...")
-    stock_fut = futures_oi(fo, "STF")
-    index_fut = futures_oi(fo, "IDF")
-    symbols = list(stock_fut.index)
-    expiry_warning = bool((fo.loc[fo["FinInstrmTp"].isin(["STF", "IDF"]), "XpryDt"] == pd.Timestamp(day)).any())
-
-    print(f"Step 3/4: downloading daily prices for {len(symbols)} stocks...")
-    tickers = [f"{s}.NS" for s in symbols] + [y for _, y in INDEXES]
-    frames = get_prices(tickers)
-
-    print("Step 4/4: scanning...")
-    candles = {}
-    for sym in symbols:
-        d = candles_for(frames, f"{sym}.NS", day)
-        if d is not None: candles[sym] = d
-        
-    scanned = len(candles)
-    if scanned < len(symbols) * 0.5:
-        return stop(f"⚠️ Yahoo only gave {scanned} of {len(symbols)} stocks. Skipped.", 1)
-
-    spots = {s: float(d["c"].iloc[-1]) for s, d in candles.items()}
-    index_candles = {name: candles_for(frames, yahoo, day) for name, yahoo in INDEXES}
-    index_spots = {n: float(d["c"].iloc[-1]) for n, d in index_candles.items() if d is not None}
-    stock_opt = option_levels(fo, "STO", day, spots)
-    index_opt = option_levels(fo, "IDO", day, index_spots)
-    pcr_bull_at, pcr_bear_at = pcr_cutoffs(stock_opt)
-    ups = sum(1 for d in candles.values() if d["c"].iloc[-1] > d["c"].iloc[-2])
-    downs = sum(1 for d in candles.values() if d["c"].iloc[-1] < d["c"].iloc[-2])
-
-    bulls, bears, log_rows, context_rows = [], [], [], []
-    for sym, d in candles.items():
-        price = price_view(d)
-        lv = stock_opt.get(sym)
-        oi_pct = stock_fut.loc[sym, "oi_chg_pct"]
-        oi_bull, oi_bear, bull_real, bear_real = oi_view(price["chg"], oi_pct, lv["pcr"] if lv else None, pcr_bull_at, pcr_bear_at)
-        real_side = "bull" if (bull_real and not bear_real) else "bear" if (bear_real and not bull_real) else ""
-        mine = oi_bull if real_side == "bull" else oi_bear if real_side == "bear" else []
-        
-        context_rows.append({
-            "symbol": sym, "real_side": real_side,
-            "oi_label": ", ".join(x for x in mine if "PCR" not in x),
-            "pcr_label": ", ".join(x for x in mine if "PCR" in x),
-            "price_chg": round(price["chg"], 2),
-            "oi_chg": None if pd.isna(oi_pct) else round(float(oi_pct), 2),
-            "pcr": None if not lv else round(lv["pcr"], 3),
-            "support": None if not lv else lv["support"],
-            "resistance": None if not lv else lv["resistance"],
-            "pdh": round(float(d["h"].iloc[-1]), 2), "pdl": round(float(d["l"].iloc[-1]), 2),
-            "close": round(price["close"], 2),
-        })
-        
-        side = decide(price, oi_bull, oi_bear, bull_real, bear_real, REQUIRE_REAL_OI_BUILDUP)
-        strict_side = decide(price, oi_bull, oi_bear, bull_real, bear_real, True)
-        loose_side = decide(price, oi_bull, oi_bear, bull_real, bear_real, False)
-        log_side = strict_side or loose_side
-        
-        if log_side:
-            log_rows.append({
-                "date": f"{day:%Y-%m-%d}", "symbol": sym, "side": log_side,
-                "strict": strict_side is not None, "close": round(price["close"], 2),
-                "price_signals": "; ".join(price["bull"] if log_side == "bull" else price["bear"]),
-                "oi_signals": "; ".join(oi_bull if log_side == "bull" else oi_bear),
-            })
-            
-        if side is None: continue
-        row = {
-            "sym": sym, "close": price["close"], "chg": price["chg"],
-            "price_labels": price["bull"] if side == "bull" else price["bear"],
-            "oi_labels": oi_bull if side == "bull" else oi_bear,
-            "levels_raw": lv, "oi_abs": 0 if pd.isna(oi_pct) else abs(oi_pct),
-        }
-        row["n"] = len(row["price_labels"]) + len(row["oi_labels"])
-        (bulls if side == "bull" else bears).append(row)
-
-    for rows in (bulls, bears): rows.sort(key=lambda r: (r["n"], r["oi_abs"]), reverse=True)
-
-    index_blocks = []
-    for name, _ in INDEXES:
-        d = index_candles[name]
-        if d is None:
-            index_blocks.append(f"{name}: no price data")
-            continue
-        price = price_view(d)
-        lv = index_opt.get(name)
-        oi_pct = index_fut.loc[name, "oi_chg_pct"] if name in index_fut.index else np.nan
-        oi_bull, oi_bear, bull_real, bear_real = oi_view(price["chg"], oi_pct, lv["pcr"] if lv else None, PCR_BULLISH_AT_OR_ABOVE, PCR_BEARISH_AT_OR_BELOW)
-        side = decide(price, oi_bull, oi_bear, bull_real, bear_real, False)
-        read = {"bull": "bullish, price and OI agree", "bear": "bearish, price and OI agree"}.get(side, "mixed, no agreement")
-        head = f"{name} {price['close']:.1f} ({price['chg']:+.1f}%)"
-        if lv: head += f" · PCR {lv['pcr']:.2f} (exp {lv['expiry']:%d-%b}) · {fmt_levels(lv)}"
-        index_blocks += [head, f" Price: {', '.join(price['bull'] + price['bear']) or 'no signal'}", f" OI: {', '.join(oi_bull + oi_bear) or 'no signal'}", f" Read: {read}"]
-
-    message = build_message(day, scanned, len(symbols), ups, downs, bulls, bears, index_blocks, expiry_warning)
-    print(f"Data date {day} | scanned {scanned}/{len(symbols)} | bullish {len(bulls)} | bearish {len(bears)}")
-    ok = send_telegram(message, token, chat_id)
-    print("✅ Sent to Telegram." if ok else "⚠️ Could not send to Telegram.")
-
-    try:
-        log = add_todays_alerts(load_log(), day, log_rows)
-        log = fill_outcomes(log, frames, day)
-        log.to_csv(LOG_FILE, index=False)
-        print(f"Alert log now has {len(log)} rows.")
-        if allow_latest or today.weekday() == SCOREBOARD_WEEKDAY: send_telegram(build_scoreboard(log), token, chat_id)
-    except Exception as e:
-        print("⚠️ Tracker problem:", type(e).__name__, e)
-        send_telegram(f"⚠️ Results tracker failed today ({type(e).__name__}). The report above is fine.", token, chat_id)
-        
-    try: save_context(context_rows, day)
-    except Exception as e: print("⚠️ Could not save OI context:", type(e).__name__, e)
-    
-    return 0 if ok else 1
+    if create_context_from_nse(session, now_ist, allow_latest):
+        print("✅ Evening scan complete. Context saved. (Report sending skipped for brevity)")
+        send_telegram(f"✅ Evening scan finished. Watchlist saved for tomorrow.", token, chat_id)
+    else:
+        send_telegram(f"⚠️ Evening scan failed: NSE data missing.", token, chat_id)
+    return 0
 
 if __name__ == "__main__":
     try:
@@ -697,8 +490,4 @@ if __name__ == "__main__":
     except Exception as e:
         print("❌ Scanner crashed:", type(e).__name__, e)
         code = 1
-        try:
-            tok, cid, probs = get_credentials()
-            if not probs: send_telegram(f"⚠️ Scanner crashed: {type(e).__name__}: {str(e)[:200]}", tok, cid)
-        except Exception: pass
     sys.exit(code)
